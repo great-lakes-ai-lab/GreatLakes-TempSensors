@@ -75,8 +75,6 @@ def run_evaluation(config, bundle, tl_config, split: str = None):
     sweep_rows = []
     all_per_task = []
 
-    # TODO: Should this respect the validation sampling strategy mode?
-
     for n_context in ec.n_context_sweep:
         for seed in ec.seeds:
             tasks = gen_tasks(
