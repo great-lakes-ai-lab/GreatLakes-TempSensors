@@ -497,11 +497,12 @@ class PipelineConfig:
         if self.lake not in LAKE_BOUNDS:
             raise ValueError(f"Unknown lake '{self.lake}'. Available: {list(LAKE_BOUNDS.keys())}")
 
-        # Data source paths
-        for name, source in self.data_sources.items():
-            p = Path(source.path)
-            if not p.exists():
-                raise FileNotFoundError(f"Data source '{name}' path not found: {p}")
+        # Data source paths. Skip if it's an active learning. Only needs to get the preprocessed data
+        if not self.active_learning:
+            for name, source in self.data_sources.items():
+                p = Path(source.path)
+                if not p.exists():
+                    raise FileNotFoundError(f"Data source '{name}' path not found: {p}")
 
         # ------------------------------------------------------------------
         # Per-set interval sanity (start <= end; warn on self-overlap)

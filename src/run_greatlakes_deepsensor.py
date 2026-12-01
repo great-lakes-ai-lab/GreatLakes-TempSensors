@@ -267,7 +267,7 @@ if __name__ == "__main__":
     # sys.argv = [
     #     "run_greatlakes_deepsensor.py",
     #     # "--config", "/Users/jagraha/dev/repos/GreatLakes-TempSensors/src/config/config_debug_local.yaml",
-    #     "--config", "/Users/jagraha/dev/deepsensor_projects/runs/Nov3_Erie_Dense/al_config.yaml",
+    #     "--config", "/Users/jagraha/dev/deepsensor_projects/runs/from_HPC/run01_erie_HPC_defaultModel/al_config_template.yaml",
     #     # "--stage", "train",
     #     "--stage", "skill_curve",
     #     # "--resume",

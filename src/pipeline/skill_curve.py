@@ -259,11 +259,14 @@ def run_skill_curve(config, bundle, tl_config):
 
     model = load_trained_model(config, bundle, tl_config.task_loader)
 
+
     rows = []
     per_task = []
     skill_map_stores = {}
     warnings_log = []
     baselines = {}  # label -> (X_base, k_max)
+
+    _check_scoring_mask(experiments, sc, tl_config, warnings_log)
 
     # --- Greedy curves -------------------------------------------------
     for exp in experiments:
@@ -633,13 +636,13 @@ def _score_experiment(exp, config, bundle, tl_config, model, dates, sc):
 
     target_mask = None
     if getattr(sc, "use_al_target_mask_for_error", False):
-        target_mask_path = exp["dir"] / "target_mask_norm.nc"
+        target_mask_path = exp["dir"] / "scoring_mask_norm.nc"
         if target_mask_path.exists():
             target_mask = xr.open_dataarray(target_mask_path)
             print(f"    scoring full extent AND target mask "
                   f"({int(np.nan_to_num(target_mask.values).sum())} mask cells)")
         else:
-            w = (f"use_target_mask_for_error=True but no target_mask_norm.nc "
+            w = (f"use_target_mask_for_error=True but no scoring_mask_norm.nc "
                  f"in {exp['dir']}; reporting full target extent only.")
             warnings.warn(w, UserWarning)
             warns.append(w)
@@ -752,6 +755,39 @@ def _score_random_baseline(
         per_task_rows.extend(pt)
 
     return rows, per_task_rows
+
+
+def _check_scoring_mask(experiments, sc, tl_config, warns):
+    """One canonical mask, snapped onto the target grid, shared by all curves."""
+    if not getattr(sc, "use_al_target_mask_for_error", False):
+        return None
+
+
+        # first experiment's mask, but verify the others agree
+    path = experiments[0]["dir"] / "scoring_mask_norm.nc"
+    mask = xr.open_dataarray(path)
+
+    # Snap onto the target variable's own normalized grid -> exact cell match
+    tgt = tl_config.task_loader.target[0]
+    mask = (mask.astype(float)
+                .sel(x1=tgt.x1, x2=tgt.x2, method="nearest")
+                .assign_coords(x1=tgt.x1, x2=tgt.x2)
+                .fillna(0) > 0.5)
+
+    # Check every experiment's saved mask agrees once regridded
+    for e in experiments:
+        p = e["dir"] / "scoring_mask_norm.nc"
+        if not p.exists():
+            continue
+        m = (xr.open_dataarray(p).astype(float)
+               .sel(x1=tgt.x1, x2=tgt.x2, method="nearest").fillna(0) > 0.5)
+        n_diff = int((m.values != mask.values).sum())
+        if n_diff:
+            w = (f"Scoring mask for '{e['name']}' differs from the scoring mask "
+                 f"in {n_diff} cells; all curves are scored on {path}.")
+            warnings.warn(w, UserWarning)
+            warns.append(w)
+    print(f"  Scoring mask: {path} ({int(mask.sum())} target-grid cells)")
 
 # ---------------------------------------------------------------------
 # Optional expensive metrics / dumps

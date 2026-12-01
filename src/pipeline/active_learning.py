@@ -124,6 +124,9 @@ def run_active_learning(config, bundle, tl_config):
         target_mask_norm_path = output_dir / "target_mask_norm.nc"
         target_mask_norm.to_netcdf(target_mask_norm_path)
 
+        scoring_mask_norm_path = output_dir / "scoring_mask_norm.nc"
+        grids["scoring_mask_norm"].to_netcdf(scoring_mask_norm_path)
+
     #############################################
     ## ------------- Setting up the preview part
     ##############################################
@@ -1342,6 +1345,10 @@ def build_grids_and_masks(bundle, config, acq_fn):
     report_points_in_polygons(fixed_context_points, search_polygons,
                               mode=search_poly_mode, label="search polygons")
     # -----------------------------
+    # Saving a dedicated mask for use in skill curve scoring. Not used for acquistion function. Original res pre coarsening
+    dp = bundle["data_processor"]
+    scoring_mask = target_mask
+    scoring_mask_norm = dp.map_coords(scoring_mask, unnorm=False)
 
     points = {
         "search_exclusion_points": search_exclusion_points,
@@ -1349,6 +1356,8 @@ def build_grids_and_masks(bundle, config, acq_fn):
         "fixed_context_points_latlon": fixed_context_points,
         "search_polygons": search_polygons,  # handy for plotting
         "target_polygons": target_polygons,
+        "scoring_mask": scoring_mask,
+        "scoring_mask_norm": scoring_mask_norm,
     }
 
 
