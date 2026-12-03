@@ -138,6 +138,8 @@ class DataSourceEntry:
     sampling: str = "all"                   # all, random_lake_points, or integer
     coarsen_factor: Optional[int] = None    # per-source coarsening
     fill_values: Optional[list] = None  # NEW: None → default; [] → none; [..] → explicit
+    normalization_method: Optional[str] = None
+    normalization_bounds: Optional[list] = None  # [minimum, maximum]; min_max only
 
 
 @dataclass
@@ -499,10 +501,57 @@ class PipelineConfig:
 
         # Data source paths. Skip if it's an active learning. Only needs to get the preprocessed data
         if not self.active_learning:
+            import math
+
+            valid_normalization_methods = {
+                "mean_std",
+                "min_max",
+                "positive_semidefinite",
+            }
+
             for name, source in self.data_sources.items():
                 p = Path(source.path)
                 if not p.exists():
                     raise FileNotFoundError(f"Data source '{name}' path not found: {p}")
+                method = source.normalization_method
+                bounds = source.normalization_bounds
+
+                if method is not None and method not in valid_normalization_methods:
+                    raise ValueError(
+                        f"{name}: normalization_method must be one of "
+                        f"{sorted(valid_normalization_methods)}, got {method!r}"
+                    )
+
+                if bounds is not None:
+                    if method != "min_max":
+                        raise ValueError(
+                            f"{name}: normalization_bounds requires "
+                            "normalization_method='min_max'."
+                        )
+
+                    if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+                        raise ValueError(
+                            f"{name}: normalization_bounds must be [lower, upper]."
+                        )
+
+                    try:
+                        lower, upper = map(float, bounds)
+                    except (TypeError, ValueError):
+                        raise ValueError(
+                            f"{name}: normalization_bounds must contain numbers."
+                        ) from None
+
+                    if (
+                            not math.isfinite(lower)
+                            or not math.isfinite(upper)
+                            or lower >= upper
+                    ):
+                        raise ValueError(
+                            f"{name}: normalization_bounds must be finite "
+                            "and satisfy lower < upper."
+                        )
+
+                    source.normalization_bounds = [lower, upper]
 
         # ------------------------------------------------------------------
         # Per-set interval sanity (start <= end; warn on self-overlap)

@@ -34,6 +34,8 @@ data_sources:
     role: context
     sampling: all
     fill_values: []
+    normalization_method: min_max  # Leave blank for existing behaviour - temporal: mean_std, static: min_max
+    normalization_bounds: [ 0, 100 ] # Leave blank to have bounds derived from fit range bounds
   bathy:
     path: ~/dev/deepsensor_projects/data/bathy/gl_bathy_depth_3arcsec_clean.nc
     format: netcdf

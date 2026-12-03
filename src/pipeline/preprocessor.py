@@ -105,7 +105,7 @@ def preprocess_all(config: PipelineConfig, raw_datasets: dict) -> dict:
             anom_ds, seasonal_processor = _compute_anomalies(
                 standardized[name],
                 Path(config.paths.seasonal_dir),
-                fit_intervals=config.training.train_range,
+                fit_intervals=config.preprocessing.fit_range,
                 name=name,
                 method=pc.climatology_method,
                 n_harmonics=pc.n_harmonics,
@@ -399,6 +399,36 @@ def _select_fit_slices(ds: xr.Dataset, fit_intervals: list) -> xr.Dataset:
     return result
 
 
+def _normalize_source(
+    data_processor: DataProcessor,
+    ds: xr.Dataset,
+    source,
+    fit_intervals: list,
+) -> xr.Dataset:
+    """Normalize using a source override or the existing temporal/static default."""
+    temporal = "time" in ds.dims
+    method = source.normalization_method or (
+        "mean_std" if temporal else "min_max"
+    )
+
+    if source.normalization_bounds is not None:
+        lower, upper = source.normalization_bounds
+
+        # Register fixed parameters so DeepSensor does not estimate them.
+        for var in ds.data_vars:
+            data_processor.add_to_config(
+                var,
+                method="min_max",
+                params={"min": lower, "max": upper},
+            )
+    else:
+        # Fit parameters on training-period slices for temporal sources.
+        fit_ds = _select_fit_slices(ds, fit_intervals) if temporal else ds
+        data_processor(fit_ds, method=method)
+
+    return data_processor(ds, method=method, assert_computed=True)
+
+
 def _fit_and_process(config: PipelineConfig, standardized: dict) -> tuple:
     """
     Fit DataProcessor and process all datasets, ordered by role.
@@ -414,55 +444,66 @@ def _fit_and_process(config: PipelineConfig, standardized: dict) -> tuple:
     print("\nNow fitting DataProcessor and normalizing datasets...")
     data_processor = DataProcessor(x1_name="lat", x2_name="lon")
     processed = {}
+    fit_intervals = config.preprocessing.fit_range
 
-    # --- 1. Target first (defines spatial bounds) ---
+    # 1. Targets first: establish spatial coordinate normalization.
     for name, source in config.data_sources.items():
         roles = source.role if isinstance(source.role, list) else [source.role]
         if "target" not in roles:
             continue
-        print(f"  [target]  fitting + normalizing: {name}")
 
-        ds = standardized[name]
-        if "time" in ds.dims:
-            _ = data_processor(_select_fit_slices(ds, config.preprocessing.fit_range))
-            processed[name] = data_processor(ds)
-
-            # --- 2. Anomalies (if computed) ---
-            anom_key = f"{name}_anom"
-            if source.use_anomalies and anom_key in standardized:
-                _ = data_processor(
-                    _select_fit_slices(standardized[anom_key], config.preprocessing.fit_range)
-                )
-                processed[anom_key] = data_processor(standardized[anom_key])
-
-    # --- 3. Temporal context datasets ---
-    for name, source in config.data_sources.items():
-        if name in processed:
-            continue
-
-        print(f"  [context] normalizing: {name}")
-        roles = source.role if isinstance(source.role, list) else [source.role]
-
-        # Skip mask and pure aux_at_targets (they're static)
-        if "context" not in roles and "target" not in roles:
-        # if not any(r in roles for r in ["context", "target", "aux_at_targets"]):  # This was noticed in a new iteration. I will need to verify
-            continue
-
-        ds = standardized[name]
-        if "time" in ds.dims:
-            _ = data_processor(_select_fit_slices(ds, config.preprocessing.fit_range))
-            processed[name] = data_processor(ds)
-
-    # --- 4. Static datasets (min_max) ---
-    for name, source in config.data_sources.items():
-        if name in processed:
-            continue
-
-        print(f"  [static]  normalizing (min_max): {name}")
         ds = standardized[name]
         if "time" not in ds.dims:
-            _ = data_processor(ds, method="min_max")
-            processed[name] = data_processor(ds, method="min_max")
+            continue
+
+        print(f"  [target] normalizing: {name}")
+        processed[name] = _normalize_source(
+            data_processor, ds, source, fit_intervals
+        )
+
+        # Anomalies inherit the method, but not the raw-value physical bounds.
+        anom_key = f"{name}_anom"
+        if source.use_anomalies and anom_key in standardized:
+            method = source.normalization_method or "mean_std"
+            anom_ds = standardized[anom_key]
+
+            data_processor(
+                _select_fit_slices(anom_ds, fit_intervals),
+                method=method,
+            )
+            processed[anom_key] = data_processor(
+                anom_ds,
+                method=method,
+                assert_computed=True,
+            )
+
+    # 2. Temporal context sources.
+    for name, source in config.data_sources.items():
+        if name in processed:
+            continue
+
+        roles = source.role if isinstance(source.role, list) else [source.role]
+        if "context" not in roles and "target" not in roles:
+            continue
+
+        ds = standardized[name]
+        if "time" in ds.dims:
+            print(f"  [context] normalizing: {name}")
+            processed[name] = _normalize_source(
+                data_processor, ds, source, fit_intervals
+            )
+
+    # 3. Static sources, including masks.
+    for name, source in config.data_sources.items():
+        if name in processed:
+            continue
+
+        ds = standardized[name]
+        if "time" not in ds.dims:
+            print(f"  [static] normalizing: {name}")
+            processed[name] = _normalize_source(
+                data_processor, ds, source, fit_intervals
+            )
 
     return data_processor, processed
 

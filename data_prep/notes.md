@@ -16,5 +16,5 @@ Use this script to convert the individual years to an efficient zarr store for e
 /fill_ice_concentration_zarr_missing_dates.py
 Because the ice_concentration data doesn't create data when there is no ice cover the data doesn't have the temporal 
 density it should. This script will create the datatime indexes with a dummy values (0 for ice_concentration on the lakes,
-NaN for on land). NOTE: uses the NaN values from the first temporal slice, which is consistent through the time series
-TO USE: update `zarr_path` in the main entry point part
+NaN for on land). Script also fixes the very low -100000860 number that occurs once in some of the date slices
+TO USE: out on the output from netCDF_dir_to_zarr_stores.py 
